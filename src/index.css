@@ -1,0 +1,48 @@
+@import "tailwindcss";
+@source not "../dist";
+
+@layer base {
+  :root {
+    --font-sans: 'Noto Sans JP', system-ui, -apple-system, sans-serif;
+    --font-serif: 'Noto Serif JP', serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    background-color: #0e0e11;
+    color: #e8e6e1;
+  }
+}
+
+.font-serif-jp {
+  font-family: var(--font-serif);
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
+}
+
+/* 施設端末風の微細グリッド背景 */
+.lc-grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(245, 158, 11, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(245, 158, 11, 0.03) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+/* スクロールバーのLC風ダーク調整 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #121217;
+}
+::-webkit-scrollbar-thumb {
+  background: #2c2c35;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #474756;
+}
