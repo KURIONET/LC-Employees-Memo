@@ -3,15 +3,15 @@ import {
   formatPlaythrough,
   GENDER_LABELS,
   getDepartmentDisplayName,
-  PANIC_MAP,
   RANK_LABELS,
   RISK_LEVEL_META,
 } from '../data/lcMaster';
 import type { Branch, Employee, MasterOrCustomItem } from '../types/models';
+import { formatColorAsRgb, parseColorToRgb, toPickerHexColor } from './color';
 import { embedBundleIntoPng } from './pngMetadata';
 import { buildShareBundle } from './shareCodec';
 
-const CARD_W = 1200;
+const CARD_W = 960;
 const CARD_H = 675;
 
 function roundRectPath(
@@ -43,11 +43,12 @@ function drawTruncatedText(
     ctx.fillText(text, x, y);
     return;
   }
+  const ellipsis = '...';
   let s = text;
-  while (s.length > 1 && ctx.measureText(`${s}…`).width > maxWidth) {
+  while (s.length > 1 && ctx.measureText(`${s}${ellipsis}`).width > maxWidth) {
     s = s.slice(0, -1);
   }
-  ctx.fillText(`${s}…`, x, y);
+  ctx.fillText(`${s}${ellipsis}`, x, y);
 }
 
 function drawWrappedLines(
@@ -60,35 +61,40 @@ function drawWrappedLines(
   maxLines: number
 ): number {
   const paragraphs = text.replace(/\r/g, '').split('\n');
-  const lines: string[] = [];
+  const allLines: string[] = [];
 
   for (const para of paragraphs) {
     let current = '';
     for (const ch of para) {
       const test = current + ch;
       if (ctx.measureText(test).width > maxWidth && current) {
-        lines.push(current);
+        allLines.push(current);
         current = ch;
-        if (lines.length >= maxLines) break;
       } else {
         current = test;
       }
     }
-    if (lines.length >= maxLines) break;
-    if (current) lines.push(current);
-    if (lines.length >= maxLines) break;
+    if (current || para === '') allLines.push(current);
   }
 
-  lines.slice(0, maxLines).forEach((line, idx) => {
-    const isLast = idx === maxLines - 1 && lines.length >= maxLines;
-    if (isLast) {
-      drawTruncatedText(ctx, line, x, y + idx * lineHeight, maxWidth);
+  const truncated = allLines.length > maxLines;
+  const visible = allLines.slice(0, maxLines);
+
+  visible.forEach((line, idx) => {
+    const isLast = idx === visible.length - 1;
+    if (isLast && truncated) {
+      const ellipsis = '...';
+      let s = line;
+      while (s.length > 1 && ctx.measureText(`${s}${ellipsis}`).width > maxWidth) {
+        s = s.slice(0, -1);
+      }
+      ctx.fillText(`${s}${ellipsis}`, x, y + idx * lineHeight);
     } else {
       ctx.fillText(line, x, y + idx * lineHeight);
     }
   });
 
-  return Math.min(lines.length, maxLines);
+  return visible.length;
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -108,15 +114,16 @@ function drawEgoRow(
   y: number,
   maxWidth: number
 ) {
-  ctx.font = '700 13px "Noto Sans JP", sans-serif';
+  ctx.font = '700 12px "Noto Sans JP", sans-serif';
   ctx.fillStyle = '#9ca3af';
   ctx.fillText(label, x, y + 15);
 
-  let cx = x + 94;
+  let cx = x + 88;
   const maxX = x + maxWidth;
+  const ellipsisW = 22;
 
   if (items.length === 0) {
-    ctx.font = '400 13px "Noto Sans JP", sans-serif';
+    ctx.font = '400 12px "Noto Sans JP", sans-serif';
     ctx.fillStyle = '#52525b';
     ctx.fillText('未登録', cx, y + 15);
     return;
@@ -124,22 +131,36 @@ function drawEgoRow(
 
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    const hasMore = i < items.length - 1;
     const risk = item.riskLevel ? RISK_LEVEL_META[item.riskLevel] : null;
-    const badgeText = risk ? `${risk.label} ` : item.isCustom ? '独自 ' : '';
-    const fullText = `${badgeText}${item.name}`;
 
-    ctx.font = '600 13px "Noto Sans JP", sans-serif';
-    const textW = ctx.measureText(fullText).width;
-    const pillW = Math.min(textW + 18, maxX - cx);
+    let badgeW = 0;
+    if (risk) {
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      badgeW = ctx.measureText(`${risk.label} `).width;
+    } else if (item.isCustom) {
+      ctx.font = '700 10px "Noto Sans JP", sans-serif';
+      badgeW = ctx.measureText('独自 ').width;
+    }
 
-    if (pillW < 48) {
-      ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.font = '500 12.5px "Noto Sans JP", sans-serif';
+    const nameW = ctx.measureText(item.name).width;
+    const idealW = badgeW + nameW + 16;
+
+    const reserveRight = hasMore ? ellipsisW + 6 : 0;
+    const availW = maxX - cx - reserveRight;
+
+    // この項目自体が収まらない場合（2件目以降）は「...」で省略
+    if (i > 0 && (availW < Math.min(idealW, 74) || cx + Math.min(idealW, 74) > maxX - reserveRight)) {
+      ctx.font = '700 13px "JetBrains Mono", monospace';
       ctx.fillStyle = '#a1a1aa';
-      ctx.fillText(`+${items.length - i}`, cx, y + 15);
+      ctx.fillText('...', cx, y + 16);
       break;
     }
 
-    roundRectPath(ctx, cx, y, pillW, 24, 5);
+    const pillW = Math.min(idealW, Math.max(48, maxX - cx - (hasMore ? ellipsisW + 6 : 0)));
+
+    roundRectPath(ctx, cx, y, pillW, 23, 5);
     ctx.fillStyle = risk ? risk.bg : 'rgba(63, 63, 70, 0.55)';
     ctx.fill();
     ctx.strokeStyle = risk ? risk.border : 'rgba(113, 113, 122, 0.55)';
@@ -148,33 +169,33 @@ function drawEgoRow(
 
     let tx = cx + 8;
     if (risk) {
-      ctx.font = '700 11px "JetBrains Mono", monospace';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
       ctx.fillStyle = risk.color;
-      ctx.fillText(risk.label, tx, y + 16);
+      ctx.fillText(risk.label, tx, y + 15);
       tx += ctx.measureText(`${risk.label} `).width;
     } else if (item.isCustom) {
-      ctx.font = '700 11px "Noto Sans JP", sans-serif';
+      ctx.font = '700 10px "Noto Sans JP", sans-serif';
       ctx.fillStyle = '#fcd34d';
-      ctx.fillText('独自', tx, y + 16);
+      ctx.fillText('独自', tx, y + 15);
       tx += ctx.measureText('独自 ').width;
     }
 
-    ctx.font = '500 13px "Noto Sans JP", sans-serif';
+    ctx.font = '500 12.5px "Noto Sans JP", sans-serif';
     ctx.fillStyle = '#f4f4f5';
-    drawTruncatedText(ctx, item.name, tx, y + 16, cx + pillW - tx - 6);
+    drawTruncatedText(ctx, item.name, tx, y + 15.5, Math.max(16, cx + pillW - tx - 6));
 
-    cx += pillW + 8;
-    if (cx > maxX - 30 && i < items.length - 1) {
-      ctx.font = '600 12px "JetBrains Mono", monospace';
+    cx += pillW + 7;
+    if (hasMore && cx >= maxX - ellipsisW - 4) {
+      ctx.font = '700 13px "JetBrains Mono", monospace';
       ctx.fillStyle = '#a1a1aa';
-      ctx.fillText(`+${items.length - i - 1}`, cx, y + 16);
+      ctx.fillText('...', Math.min(cx, maxX - ellipsisW), y + 16);
       break;
     }
   }
 }
 
 /**
- * 職員プロフィールカード(1200x675 PNG)を生成し、
+ * 職員プロフィールカード(960x675 PNG)を生成し、
  * tEXt チャンクに職員＋所属支部のJSONデータを埋め込んで返す
  */
 export async function generateEmployeeCardPng(
@@ -202,11 +223,6 @@ export async function generateEmployeeCardPng(
     employee.gameData.department,
     employee.gameData.customDepartment
   );
-  const panic = PANIC_MAP[employee.gameData.panicType];
-  const displayPanic =
-    employee.gameData.panicType === 'other' && employee.gameData.customPanicType
-      ? employee.gameData.customPanicType
-      : panic?.label ?? '未設定';
   const displayGender =
     employee.profileData.gender === 'other' && employee.profileData.customGender
       ? employee.profileData.customGender
@@ -220,6 +236,9 @@ export async function generateEmployeeCardPng(
   const displayBirthday = employee.profileData.birthday
     ? `${employee.profileData.birthday.month}月${employee.profileData.birthday.day}日`
     : '-';
+  const hairRgb = parseColorToRgb(employee.gameData.appearance?.hairColor);
+  const hairHex = hairRgb ? toPickerHexColor(employee.gameData.appearance?.hairColor) : '';
+  const hairRgbLabel = hairRgb ? formatColorAsRgb(employee.gameData.appearance?.hairColor) : '-';
 
   // 1. 背景＆微細グリッド
   ctx.fillStyle = '#0e0e12';
@@ -250,45 +269,46 @@ export async function generateEmployeeCardPng(
 
   // 2. 上部部門カラーヘッダー
   ctx.save();
-  roundRectPath(ctx, 16, 16, CARD_W - 32, 56, 16);
+  roundRectPath(ctx, 16, 16, CARD_W - 32, 54, 16);
   ctx.clip();
   ctx.fillStyle = dept?.bgTint ?? 'rgba(245, 158, 11, 0.16)';
-  ctx.fillRect(16, 16, CARD_W - 32, 56);
+  ctx.fillRect(16, 16, CARD_W - 32, 54);
   ctx.fillStyle = deptColor;
-  ctx.fillRect(16, 16, 8, 56);
+  ctx.fillRect(16, 16, 8, 54);
   ctx.restore();
 
   ctx.beginPath();
-  ctx.moveTo(16, 72);
-  ctx.lineTo(CARD_W - 16, 72);
+  ctx.moveTo(16, 70);
+  ctx.lineTo(CARD_W - 16, 70);
   ctx.strokeStyle = `${deptColor}55`;
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
   // 部門名・支部名
-  ctx.font = '700 18px "Noto Sans JP", sans-serif';
+  ctx.font = '700 17px "Noto Sans JP", sans-serif';
   ctx.fillStyle = deptColor;
-  ctx.fillText(deptName, 40, 51);
+  ctx.fillText(deptName, 36, 49);
   const deptNameW = ctx.measureText(deptName).width;
 
-  ctx.font = '600 12px "JetBrains Mono", monospace';
-  ctx.fillStyle = 'rgba(228, 228, 231, 0.65)';
-  ctx.fillText((dept?.englishName ?? '').toUpperCase(), 52 + deptNameW, 50);
+  ctx.font = '600 11px "JetBrains Mono", monospace';
+  ctx.fillStyle = 'rgba(228, 228, 231, 0.6)';
+  ctx.fillText((dept?.englishName ?? '').toUpperCase(), 46 + deptNameW, 48);
 
   const playthroughText = formatPlaythrough(
     employee.gameData.playthrough ?? null,
     employee.gameData.playthroughLabel ?? ''
   );
   const branchText = `${branch.name}${playthroughText ? ` [${playthroughText}]` : ''}${branch.manager ? `  /  管理人: ${branch.manager}` : ''}`;
-  ctx.font = '600 15px "Noto Sans JP", sans-serif';
+  ctx.font = '600 14px "Noto Sans JP", sans-serif';
   ctx.fillStyle = '#e4e4e7';
-  const branchW = ctx.measureText(branchText).width;
-  ctx.fillText(branchText, CARD_W - 40 - Math.min(branchW, 520), 50);
+  const maxBranchW = 460;
+  const actualBranchW = Math.min(ctx.measureText(branchText).width, maxBranchW);
+  drawTruncatedText(ctx, branchText, CARD_W - 36 - actualBranchW, 48, maxBranchW);
 
-  // 3. 左カラム（ポートレート＋基本スペック）
-  const leftX = 40;
-  const portraitSize = 264;
-  const portraitY = 96;
+  // 3. 左カラム（ポートレート＋ステータス＋基本スペック＆髪色丸アイコン）
+  const leftX = 34;
+  const portraitSize = 248;
+  const portraitY = 90;
 
   roundRectPath(ctx, leftX, portraitY, portraitSize, portraitSize, 14);
   ctx.fillStyle = '#0d0d12';
@@ -321,19 +341,19 @@ export async function generateEmployeeCardPng(
     ctx.fillStyle = dept?.bgTint ?? 'rgba(245, 158, 11, 0.12)';
     roundRectPath(ctx, leftX + 2, portraitY + 2, portraitSize - 4, portraitSize - 4, 12);
     ctx.fill();
-    ctx.font = '700 96px "Noto Serif JP", serif';
+    ctx.font = '700 88px "Noto Serif JP", serif';
     ctx.fillStyle = deptColor;
     ctx.textAlign = 'center';
-    ctx.fillText((employee.gameData.name || '?').slice(0, 1), leftX + portraitSize / 2, portraitY + 158);
-    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.fillText((employee.gameData.name || '?').slice(0, 1), leftX + portraitSize / 2, portraitY + 148);
+    ctx.font = '600 11px "JetBrains Mono", monospace';
     ctx.fillStyle = '#71717a';
-    ctx.fillText('AGENT PORTRAIT', leftX + portraitSize / 2, portraitY + 214);
+    ctx.fillText('AGENT PORTRAIT', leftX + portraitSize / 2, portraitY + 202);
     ctx.textAlign = 'left';
   }
 
   // ランクバッジ（ポートレート右下）
-  const rankBadgeW = 92;
-  const rankBadgeH = 30;
+  const rankBadgeW = 86;
+  const rankBadgeH = 28;
   roundRectPath(
     ctx,
     leftX + portraitSize - rankBadgeW - 10,
@@ -347,18 +367,18 @@ export async function generateEmployeeCardPng(
   ctx.strokeStyle = '#f59e0b';
   ctx.lineWidth = 1.5;
   ctx.stroke();
-  ctx.font = '700 13px "JetBrains Mono", monospace';
+  ctx.font = '700 12.5px "JetBrains Mono", monospace';
   ctx.fillStyle = '#fcd34d';
   ctx.textAlign = 'center';
   ctx.fillText(
     `RANK ${RANK_LABELS[employee.gameData.rank]}`,
     leftX + portraitSize - rankBadgeW / 2 - 10,
-    portraitY + portraitSize - 20
+    portraitY + portraitSize - 19
   );
   ctx.textAlign = 'left';
 
-  // 4つの美徳ボックス
-  const virtuesY = portraitY + portraitSize + 14;
+  // ステータスボックス（勇気・慎重・自制・正義）
+  const virtuesY = portraitY + portraitSize + 12;
   const virtues = [
     { label: '勇気', val: employee.gameData.virtues.fortitude || '-', color: '#f87171' },
     { label: '慎重', val: employee.gameData.virtues.prudence || '-', color: '#e2e8f0' },
@@ -385,63 +405,87 @@ export async function generateEmployeeCardPng(
   });
   ctx.textAlign = 'left';
 
-  // 基本スペック枠（性別・年齢・身長・誕生日・パニック）
+  // 基本スペック枠（髪色[丸アイコン]・性別・年齢・身長・誕生日）
   const specY = virtuesY + 60;
-  roundRectPath(ctx, leftX, specY, portraitSize, 174, 10);
+  const specH = 186;
+  roundRectPath(ctx, leftX, specY, portraitSize, specH, 10);
   ctx.fillStyle = '#1b1b24';
   ctx.fill();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  const specRows: [string, string, string?][] = [
-    ['パニック性質', displayPanic, panic?.color],
+  // 1行目: 髪色（丸いカラーアイコン＋RGB表記）
+  const hairRowY = specY + 30;
+  ctx.font = '600 12px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = '#9ca3af';
+  ctx.fillText('髪色', leftX + 14, hairRowY);
+
+  if (hairRgb) {
+    const circleX = leftX + 78;
+    const circleY = hairRowY - 4.5;
+    ctx.beginPath();
+    ctx.arc(circleX, circleY, 8, 0, Math.PI * 2);
+    ctx.fillStyle = hairHex;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    ctx.font = '600 12px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#e4e4e7';
+    drawTruncatedText(ctx, hairRgbLabel, circleX + 15, hairRowY, portraitSize - 106);
+  } else {
+    ctx.font = '600 13px "Noto Sans JP", sans-serif';
+    ctx.fillStyle = '#52525b';
+    ctx.fillText('-', leftX + 72, hairRowY);
+  }
+
+  const specRows: [string, string][] = [
     ['性別', displayGender],
     ['年齢', displayAge],
     ['身長', displayHeight],
     ['誕生日', displayBirthday],
   ];
-  specRows.forEach(([k, v, color], idx) => {
-    const ry = specY + 30 + idx * 31;
+  specRows.forEach(([k, v], idx) => {
+    const ry = specY + 30 + (idx + 1) * 34;
     ctx.font = '600 12px "Noto Sans JP", sans-serif';
     ctx.fillStyle = '#9ca3af';
     ctx.fillText(k, leftX + 14, ry);
 
     ctx.font = '600 13px "Noto Sans JP", sans-serif';
-    ctx.fillStyle = color && v !== '未設定' ? color : '#e4e4e7';
-    drawTruncatedText(ctx, v, leftX + 106, ry, portraitSize - 120);
+    ctx.fillStyle = v === '-' ? '#52525b' : '#e4e4e7';
+    drawTruncatedText(ctx, v, leftX + 72, ry, portraitSize - 86);
   });
 
-  // 4. 右カラム（名前・E.G.O.・性格・カスタム項目・タグ）
-  const rightX = 334;
-  const rightW = CARD_W - rightX - 40;
+  // 4. 右カラム（名前・E.G.O.・性格・備考・カスタム項目・タグ）
+  const rightX = 304;
+  const rightW = CARD_W - rightX - 34; // 622px — 無駄な余白を詰めたバランス幅
 
   // 名前＆英語名＆肩書
-  ctx.font = '700 36px "Noto Serif JP", serif';
+  ctx.font = '700 32px "Noto Serif JP", serif';
   ctx.fillStyle = '#fafafa';
-  drawTruncatedText(ctx, employee.gameData.name || '名称未設定', rightX, 134, rightW - 20);
+  drawTruncatedText(ctx, employee.gameData.name || '名称未設定', rightX, 122, rightW);
 
-  let headerBottomY = 158;
+  let headerBottomY = 144;
   if (employee.gameData.englishName) {
-    ctx.font = '600 14px "JetBrains Mono", monospace';
+    ctx.font = '600 13px "JetBrains Mono", monospace';
     ctx.fillStyle = '#a1a1aa';
-    drawTruncatedText(ctx, employee.gameData.englishName, rightX, 158, rightW);
-    headerBottomY = 176;
+    drawTruncatedText(ctx, employee.gameData.englishName, rightX, 144, rightW);
+    headerBottomY = 160;
   }
 
   const subTitle = [employee.profileData.title, employee.profileData.role].filter(Boolean).join(' ／ ');
   if (subTitle) {
-    ctx.font = '600 14px "Noto Sans JP", sans-serif';
+    ctx.font = '600 13px "Noto Sans JP", sans-serif';
     ctx.fillStyle = '#fcd34d';
     drawTruncatedText(ctx, subTitle, rightX, headerBottomY + 4, rightW);
-    headerBottomY += 24;
-  } else {
-    headerBottomY += 8;
+    headerBottomY += 16;
   }
 
   // E.G.O. ＆ 担当幻想体ボックス
-  const egoBoxY = Math.max(headerBottomY, 186);
-  const egoBoxH = 152;
+  const egoBoxY = Math.max(headerBottomY + 8, 168);
+  const egoBoxH = 144;
   roundRectPath(ctx, rightX, egoBoxY, rightW, egoBoxH, 12);
   ctx.fillStyle = '#1b1b24';
   ctx.fill();
@@ -449,91 +493,103 @@ export async function generateEmployeeCardPng(
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  drawEgoRow(ctx, 'E.G.O. 武器', employee.gameData.egoWeapons, rightX + 16, egoBoxY + 14, rightW - 32);
-  drawEgoRow(ctx, 'E.G.O. 防具', employee.gameData.egoSuits, rightX + 16, egoBoxY + 48, rightW - 32);
-  drawEgoRow(ctx, 'E.G.O. ギフト', employee.gameData.egoGifts, rightX + 16, egoBoxY + 82, rightW - 32);
-  drawEgoRow(ctx, '担当幻想体', employee.gameData.assignedAbnormalities, rightX + 16, egoBoxY + 116, rightW - 32);
+  drawEgoRow(ctx, 'E.G.O. 武器', employee.gameData.egoWeapons, rightX + 14, egoBoxY + 12, rightW - 28);
+  drawEgoRow(ctx, 'E.G.O. 防具', employee.gameData.egoSuits, rightX + 14, egoBoxY + 44, rightW - 28);
+  drawEgoRow(ctx, 'E.G.O. ギフト', employee.gameData.egoGifts, rightX + 14, egoBoxY + 76, rightW - 28);
+  drawEgoRow(ctx, '担当幻想体', employee.gameData.assignedAbnormalities, rightX + 14, egoBoxY + 108, rightW - 28);
 
-  // 性格＆追加プロフィール領域
-  let curY = egoBoxY + egoBoxH + 16;
-
-  if (employee.profileData.personality) {
-    const pBoxH = 74;
-    roundRectPath(ctx, rightX, curY, rightW, pBoxH, 10);
-    ctx.fillStyle = '#1b1b24';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.font = '700 11px "Noto Sans JP", sans-serif';
-    ctx.fillStyle = '#7dd3fc';
-    ctx.fillText('性格', rightX + 14, curY + 20);
-
-    ctx.font = '400 13px "Noto Sans JP", sans-serif';
-    ctx.fillStyle = '#e4e4e7';
-    drawWrappedLines(ctx, employee.profileData.personality, rightX + 14, curY + 41, rightW - 28, 20, 2);
-    curY += pBoxH + 12;
-  }
-
-  // カスタム項目（最大4件を2列表示）
+  // E.G.O.の下：性格 ＋ 備考 ＋（あればカスタム項目）
   const visibleCustom = employee.profileData.customFields
     .filter((cf) => cf.label.trim() || cf.value.trim())
-    .slice(0, 4);
+    .slice(0, 2);
+  const hasTags = employee.profileData.tags.length > 0;
+  const contentBottomLimit = hasTags ? 572 : 602;
 
-  if (visibleCustom.length > 0 && curY < 540) {
-    const colW = (rightW - 12) / 2;
-    const itemH = 56;
+  let curY = egoBoxY + egoBoxH + 12;
+
+  // 性格ボックス（必ずE.G.O.のすぐ下に表示）
+  const personalityText = employee.profileData.personality.trim();
+  const pBoxH = visibleCustom.length > 0 ? 74 : 84;
+  const pMaxLines = visibleCustom.length > 0 ? 2 : 3;
+  roundRectPath(ctx, rightX, curY, rightW, pBoxH, 10);
+  ctx.fillStyle = '#1b1b24';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(125, 211, 252, 0.22)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.font = '700 11px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = '#7dd3fc';
+  ctx.fillText('性格', rightX + 14, curY + 19);
+
+  ctx.font = '400 13px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = personalityText ? '#e4e4e7' : '#52525b';
+  drawWrappedLines(ctx, personalityText || '未設定', rightX + 14, curY + 39, rightW - 28, 19, pMaxLines);
+  curY += pBoxH + 10;
+
+  // 備考ボックス（性格の下に必ず表示）
+  const memoText = employee.profileData.memo.trim();
+  const customReserve = visibleCustom.length > 0 ? 64 : 0;
+  const memoH = Math.max(76, contentBottomLimit - curY - customReserve);
+  const memoMaxLines = Math.max(2, Math.floor((memoH - 28) / 19));
+
+  roundRectPath(ctx, rightX, curY, rightW, memoH, 10);
+  ctx.fillStyle = '#1b1b24';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.font = '700 11px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = '#fcd34d';
+  ctx.fillText('備考', rightX + 14, curY + 19);
+
+  ctx.font = '400 12.5px "Noto Sans JP", sans-serif';
+  ctx.fillStyle = memoText ? '#d4d4d8' : '#52525b';
+  drawWrappedLines(ctx, memoText || '未設定', rightX + 14, curY + 39, rightW - 28, 19, memoMaxLines);
+  curY += memoH + 10;
+
+  // カスタム項目（登録がある場合は備考の下に最大2件コンパクト表示）
+  if (visibleCustom.length > 0 && curY + 52 <= contentBottomLimit) {
+    const colW = (rightW - 10) / 2;
+    const itemH = 52;
     visibleCustom.forEach((cf, idx) => {
-      const col = idx % 2;
-      const row = Math.floor(idx / 2);
-      const cx = rightX + col * (colW + 12);
-      const cy = curY + row * (itemH + 10);
-      if (cy + itemH > 578) return;
-
-      roundRectPath(ctx, cx, cy, colW, itemH, 9);
+      const cx = rightX + idx * (colW + 10);
+      roundRectPath(ctx, cx, curY, colW, itemH, 9);
       ctx.fillStyle = '#1b1b24';
       ctx.fill();
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.font = '700 11px "Noto Sans JP", sans-serif';
-      ctx.fillStyle = '#fcd34d';
-      drawTruncatedText(ctx, cf.label || '項目', cx + 12, cy + 20, colW - 24);
+      ctx.font = '700 10.5px "Noto Sans JP", sans-serif';
+      ctx.fillStyle = '#a1a1aa';
+      drawTruncatedText(ctx, cf.label || '項目', cx + 12, curY + 18, colW - 24);
 
-      ctx.font = '400 13px "Noto Sans JP", sans-serif';
+      ctx.font = '400 12.5px "Noto Sans JP", sans-serif';
       ctx.fillStyle = '#e4e4e7';
-      drawTruncatedText(ctx, cf.value.replace(/\n/g, ' '), cx + 12, cy + 41, colW - 24);
+      drawTruncatedText(ctx, cf.value.replace(/\n/g, ' '), cx + 12, curY + 38, colW - 24);
     });
-  } else if (employee.profileData.memo && curY < 540) {
-    const memoH = Math.min(118, 574 - curY);
-    roundRectPath(ctx, rightX, curY, rightW, memoH, 10);
-    ctx.fillStyle = '#1b1b24';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
-    ctx.font = '700 11px "Noto Sans JP", sans-serif';
-    ctx.fillStyle = '#9ca3af';
-    ctx.fillText('備考・メモ', rightX + 14, curY + 20);
-    ctx.font = '400 13px "Noto Sans JP", sans-serif';
-    ctx.fillStyle = '#d4d4d8';
-    drawWrappedLines(ctx, employee.profileData.memo, rightX + 14, curY + 41, rightW - 28, 20, 3);
   }
 
-  // 下部タグ行
-  if (employee.profileData.tags.length > 0) {
+  // 下部タグ行（はみ出す場合は ... で省略）
+  if (hasTags) {
     let tx = rightX;
-    const ty = 590;
-    for (const tag of employee.profileData.tags.slice(0, 7)) {
-      const label = `#${tag}`;
+    const ty = 582;
+    const maxTagX = rightX + rightW;
+    for (let i = 0; i < employee.profileData.tags.length; i++) {
+      const label = `#${employee.profileData.tags[i]}`;
       ctx.font = '500 12px "Noto Sans JP", sans-serif';
-      const w = ctx.measureText(label).width + 18;
-      if (tx + w > rightX + rightW) break;
+      const w = ctx.measureText(label).width + 16;
+      const hasMore = i < employee.profileData.tags.length - 1;
+      if (tx + w > maxTagX - (hasMore ? 24 : 0)) {
+        ctx.font = '700 12px "JetBrains Mono", monospace';
+        ctx.fillStyle = '#a1a1aa';
+        ctx.fillText('...', tx, ty + 16);
+        break;
+      }
 
-      roundRectPath(ctx, tx, ty, w, 24, 12);
+      roundRectPath(ctx, tx, ty, w, 23, 11.5);
       ctx.fillStyle = 'rgba(245, 158, 11, 0.14)';
       ctx.fill();
       ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
@@ -541,22 +597,22 @@ export async function generateEmployeeCardPng(
       ctx.stroke();
 
       ctx.fillStyle = '#fde68a';
-      ctx.fillText(label, tx + 9, ty + 16);
-      tx += w + 8;
+      ctx.fillText(label, tx + 8, ty + 15.5);
+      tx += w + 7;
     }
   }
 
   // 5. フッターバー
   ctx.font = '600 11px "JetBrains Mono", monospace';
   ctx.fillStyle = '#71717a';
-  ctx.fillText('LC 職員名簿  //  LOBOTOMY CORPORATION FAN DATABASE', 40, CARD_H - 28);
+  ctx.fillText('LC 職員名簿  //  LOBOTOMY CORPORATION FAN DATABASE', 34, CARD_H - 26);
 
   if (embedData) {
     const rightNote = '● PNGデータ埋め込み済（アプリへドロップして読込可）';
     ctx.font = '500 11px "Noto Sans JP", sans-serif';
     ctx.fillStyle = '#34d399';
     const nw = ctx.measureText(rightNote).width;
-    ctx.fillText(rightNote, CARD_W - 40 - nw, CARD_H - 28);
+    ctx.fillText(rightNote, CARD_W - 34 - nw, CARD_H - 26);
   }
 
   const rawBlob = await new Promise<Blob>((resolve, reject) => {

@@ -115,14 +115,14 @@ export function ShareEmployeeModal({
             <div className="flex items-center justify-between gap-2">
               <h4 className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
                 <ImageIcon className="w-4 h-4" />
-                1. データ埋め込みPNG名簿カード（1200×675）
+                1. データ埋め込みPNG名簿カード（960×675）
               </h4>
               <span className="text-[11px] text-emerald-400 font-medium">
                 ● 職員・支部データ＋画像埋め込み済
               </span>
             </div>
 
-            <div className="rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden aspect-[16/9] flex items-center justify-center">
+            <div className="rounded-xl bg-zinc-950 border border-zinc-800 overflow-hidden aspect-[960/675] max-h-[440px] mx-auto flex items-center justify-center">
               {loading ? (
                 <div className="flex items-center gap-2 text-xs text-zinc-400">
                   <Loader2 className="w-4 h-4 animate-spin text-amber-400" />

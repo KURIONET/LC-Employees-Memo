@@ -708,14 +708,6 @@ export function EmployeeDetailView({
                   {current.profileData.birthday.month}月{current.profileData.birthday.day}日
                 </span>
               )}
-              {current.gameData.panicType !== 'unset' && (
-                <span
-                  className="px-2.5 py-1 rounded-md bg-zinc-900 border text-zinc-200"
-                  style={{ borderColor: `${panic?.color}66` }}
-                >
-                  パニック: <strong style={{ color: panic?.color }}>{displayPanic}</strong>
-                </span>
-              )}
             </div>
           </div>
         </div>
@@ -761,7 +753,17 @@ export function EmployeeDetailView({
 
               {hasVirtues && (
                 <div>
-                  <h4 className="text-xs font-bold text-zinc-400 mb-2">ステータス</h4>
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h4 className="text-xs font-bold text-zinc-400">ステータス</h4>
+                    {current.gameData.panicType !== 'unset' && (
+                      <span className="text-[11px] text-zinc-500">
+                        パニック性質:{' '}
+                        <span style={{ color: panic?.color }} className="font-medium">
+                          {displayPanic}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     {(
                       [
@@ -782,6 +784,15 @@ export function EmployeeDetailView({
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {!hasVirtues && current.gameData.panicType !== 'unset' && (
+                <div className="text-[11px] text-zinc-500">
+                  パニック性質:{' '}
+                  <span style={{ color: panic?.color }} className="font-medium">
+                    {displayPanic}
+                  </span>
                 </div>
               )}
 

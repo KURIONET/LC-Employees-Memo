@@ -19,7 +19,6 @@ import {
   formatPlaythrough,
   GENDER_LABELS,
   getDepartmentDisplayName,
-  PANIC_MAP,
   PANIC_TYPES,
   RANK_LABELS,
 } from '../data/lcMaster';
@@ -576,7 +575,6 @@ export function EmployeesPage({
           {results.map((emp) => {
             const dept = DEPARTMENT_MAP[emp.gameData.department];
             const branch = branchMap.get(emp.branchId);
-            const panic = PANIC_MAP[emp.gameData.panicType];
             const deptName = getDepartmentDisplayName(
               emp.gameData.department,
               emp.gameData.customDepartment,
@@ -666,16 +664,6 @@ export function EmployeesPage({
                             ? emp.profileData.customGender
                             : GENDER_LABELS[emp.profileData.gender]}
                         </span>
-                        {emp.gameData.panicType !== 'unset' && (
-                          <span>
-                            ・パニック:{' '}
-                            <strong style={{ color: panic?.color }}>
-                              {emp.gameData.panicType === 'other' && emp.gameData.customPanicType
-                                ? emp.gameData.customPanicType
-                                : panic?.label}
-                            </strong>
-                          </span>
-                        )}
                       </div>
                     </div>
                   </div>
