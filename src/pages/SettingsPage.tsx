@@ -182,6 +182,12 @@ export function SettingsPage({
           </button>
         </div>
       </section>
+
+      {/* アプリ情報・バージョン */}
+      <section className="rounded-2xl bg-[#16161d] border border-zinc-800 px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+        <span>LC 職員名簿 — Lobotomy Corporation 非公式二次創作支援ツール</span>
+        <span className="font-mono-code text-amber-300/90 font-bold">v{__APP_VERSION__}</span>
+      </section>
     </div>
   );
 }

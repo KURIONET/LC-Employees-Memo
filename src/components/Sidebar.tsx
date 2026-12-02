@@ -79,8 +79,9 @@ export function Sidebar({ currentPage, onNavigate, branchCount, employeeCount }:
             <span>ローカル端末保存</span>
             <span className="font-mono-code text-emerald-400/90">● IndexedDB</span>
           </div>
-          <p className="mt-1 text-[10px] text-zinc-600">
-            非公式二次創作支援ツール / Phase 3
+          <p className="mt-1 text-[10px] text-zinc-500 flex items-center justify-between gap-2">
+            <span>非公式二次創作支援ツール</span>
+            <span className="font-mono-code text-zinc-400">v{__APP_VERSION__}</span>
           </p>
         </div>
       </aside>
